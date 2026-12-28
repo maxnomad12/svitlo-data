@@ -13,6 +13,8 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
+    outputs:
+      changes: ${{ steps.changes.outputs.changes }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,7 +27,11 @@ jobs:
           for f in kyiv.json kyiv-oblast.json kyiv-oblast-streets.json odesa.json odesa-streets.json dnipro.json dnipro-streets.json; do
             curl -fsSL "https://maxnomad12.github.io/svitlo-data/$f" -o "public/$f" || true
           done
+      - run: cp -r public previous
       - run: node fetch.mjs
+      - id: changes
+        continue-on-error: true
+        run: echo "changes=$(node changes.mjs previous public)" >> "$GITHUB_OUTPUT"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
         with: { path: public }
@@ -44,3 +50,21 @@ jobs:
       - id: retry
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v5
+  # Runs after deploy, so the app finds the new schedule when a push arrives.
+  notify:
+    needs: [fetch, deploy]
+    if: needs.fetch.outputs.changes != '' && needs.fetch.outputs.changes != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node push.mjs
+        env:
+          CHANGES: ${{ needs.fetch.outputs.changes }}
+          CLOUDKIT_CONTAINER: ${{ vars.CLOUDKIT_CONTAINER }}
+          CLOUDKIT_ENVIRONMENT: ${{ vars.CLOUDKIT_ENVIRONMENT }}
+          CLOUDKIT_KEY_ID: ${{ secrets.CLOUDKIT_KEY_ID }}
+          CLOUDKIT_PRIVATE_KEY: ${{ secrets.CLOUDKIT_PRIVATE_KEY }}
