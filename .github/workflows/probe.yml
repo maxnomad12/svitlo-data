@@ -1,0 +1,14 @@
+name: probe
+on:
+  push:
+    branches: [claude/project-thread-i2webs]
+    paths: ['.github/workflows/probe.yml', 'probe.mjs']
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium >/dev/null 2>&1
+      - run: node probe.mjs || true
