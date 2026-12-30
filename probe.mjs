@@ -1,24 +1,15 @@
-import { chromium } from 'playwright';
-const b = await chromium.launch({ args: ['--disable-blink-features=AutomationControlled'] });
-const ctx = await b.newContext({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', locale: 'uk-UA', timezoneId: 'Europe/Kyiv' });
-async function site(h) {
-  const p = await ctx.newPage(); const log = [];
-  p.on('response', r => log.push(`${r.status()} ${r.request().resourceType()} ${r.url().slice(0, 110)}`));
-  p.on('requestfailed', r => log.push(`FAILED ${r.failure()?.errorText} ${r.url().slice(0, 110)}`));
-  p.on('pageerror', e => log.push('JSERR ' + e.message.slice(0, 160)));
-  try {
-    const r = await p.goto(`https://www.${h}/ua/shutdowns`, { waitUntil: 'domcontentloaded', timeout: 40000 });
-    log.push('HEADERS ' + JSON.stringify(r.headers()).slice(0, 900));
-    await p.waitForTimeout(15000);
-  } catch (e) { log.push('GOTO ' + e.message.slice(0, 200)); }
-  const html = await p.content().catch(e => String(e));
-  const v = await p.evaluate(() => typeof DisconSchedule === 'undefined' ? 'undefined' : Object.keys(DisconSchedule).join()).catch(e => String(e));
-  console.log(`##### ${h} title=${await p.title().catch(() => '?')} len=${html.length} DisconSchedule=${v}\n${log.slice(0, 25).join('\n')}\nHTML ${html.replace(/\s+/g, ' ').slice(0, 1200)}\nMENTIONS ${[...html.matchAll(/.{60}DisconSchedule.{100}/g)].slice(0, 5).map(m => m[0]).join(' || ')}`);
+const get = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); return [r, await r.json()]; };
+const P = 'https://maxnomad12.github.io/svitlo-data/', Y = 'https://app.yasno.ua/api/blackout-service/public/shutdowns';
+const pub = {};
+await Promise.all(['kyiv', 'kyiv-oblast', 'odesa', 'dnipro'].map(async f => {
+  const [r, j] = await get(P + f + '.json'); pub[f] = j;
+  const g = j.days[0]?.groups || {};
+  console.log(`##### ${f} lastmod=${r.headers.get('last-modified')} fetched=${new Date(j.fetched * 1000).toISOString()} updated=${j.updated} days=${j.days.map(d => new Date(d.date * 1000).toISOString())}\nnotice=${(j.notice || '').slice(0, 500)}\ngroups=${Object.keys(g)}\nvalues=${JSON.stringify(Object.values(g).flat().reduce((a, v) => (a[v] = (a[v] || 0) + 1, a), {}))}`);
+}));
+for (const [f, u] of [['kyiv', '/regions/25/dsos/902'], ['dnipro', '/regions/3/dsos/301'], [null, '/regions/3/dsos/303']]) {
+  const [, j] = await get(Y + u + '/planned-outages');
+  const k = Object.keys(j), old = Object.keys(pub[f]?.days[0]?.groups || {}).map(s => s.replace('GPV', ''));
+  console.log(`##### yasno ${u} groups=${k}\nmissing=${old.filter(x => !k.includes(x))} extra=${k.filter(x => !old.includes(x))}`);
+  const c = {}; for (const v of Object.values(j)) for (const d of ['today', 'tomorrow']) { const s = `${d} ${v[d]?.status} ${[...new Set((v[d]?.slots || []).map(x => x.type))]}`; c[s] = (c[s] || 0) + 1; }
+  console.log(JSON.stringify(c), JSON.stringify(Object.values(j).find(v => v.today?.slots?.length)?.today || null));
 }
-async function api(u) {
-  try { const r = await fetch(u, { signal: AbortSignal.timeout(20000) }); const t = await r.text(); console.log(`##### ${r.status} ${u} len=${t.length}\n${t.slice(0, 2500)}`); } catch (e) { console.log('#####', u, e.message, e.cause?.code); }
-}
-const Y = 'https://app.yasno.ua/api/blackout-service/public/shutdowns';
-await Promise.all([...['dtek-kem.com.ua', 'dtek-krem.com.ua', 'dtek-oem.com.ua', 'dtek-dnem.com.ua'].map(site),
-  api(`${Y}/addresses/v2/regions`), api(`${Y}/regions/25/dsos/902/planned-outages`), api(`${Y}/regions/3/dsos/301/planned-outages`)]);
-await b.close();

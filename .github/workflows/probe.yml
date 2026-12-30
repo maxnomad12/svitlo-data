@@ -10,5 +10,5 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium >/dev/null 2>&1
+      - run: true
       - run: node probe.mjs || true
