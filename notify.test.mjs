@@ -23,6 +23,11 @@ test('ignores a new day and a day that rolled off', () => {
   assert.equal(find(file(a), file(a, b)).length, 0);
   assert.equal(find(file(a, b), file(b)).length, 0);
 });
+test('ignores differences when the source switches', () => {
+  const a = { source: 'dtek-kem.com.ua', ...file([D, { GPV1: hours() }]) }, b = file([D, { GPV1: hours({ 14: 'no' }) }]);
+  assert.equal(find(a, { source: 'yasno.ua', ...b }).length, 0);
+  assert.equal(find(a, { source: 'dtek-kem.com.ua', ...b }).length, 1);
+});
 
 const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256', privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 const cfg = { container: 'iCloud.test', keyId: 'k', privateKey };

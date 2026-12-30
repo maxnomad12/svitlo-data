@@ -8,6 +8,8 @@ const PREFIXES = ['kyiv', 'kyiv-oblast', 'odesa', 'dnipro'];
 
 // Only days present in both files count: a newly published day is not a change. Past hours are ignored.
 export function findChanges(prefix, before, after, now = Date.now() / 1000) {
+  // DTEK and YASNO may describe the same day differently: a switch of source is not a change.
+  if (before.source !== after.source) return [];
   const old = new Map(before.days.map(d => [d.date, d.groups]));
   const changed = new Map();
   for (const d of after.days) {
