@@ -5,12 +5,13 @@
 //   Dnipro (dtek-dnem.com.ua)      → public/dnipro.json + public/dnipro-streets.json
 import { chromium } from 'playwright';
 import fs from 'node:fs';
+import { fetchYasno } from './yasno.mjs';
 
 const SOURCES = [
-  { url: 'https://www.dtek-kem.com.ua/ua/shutdowns', file: 'kyiv.json', source: 'dtek-kem.com.ua' },
+  { url: 'https://www.dtek-kem.com.ua/ua/shutdowns', file: 'kyiv.json', source: 'dtek-kem.com.ua', yasno: { region: 25, dso: 902 } },
   { url: 'https://www.dtek-krem.com.ua/ua/shutdowns', file: 'kyiv-oblast.json', source: 'dtek-krem.com.ua', streets: 'kyiv-oblast-streets.json' },
   { url: 'https://www.dtek-oem.com.ua/ua/shutdowns', file: 'odesa.json', source: 'dtek-oem.com.ua', streets: 'odesa-streets.json' },
-  { url: 'https://www.dtek-dnem.com.ua/ua/shutdowns', file: 'dnipro.json', source: 'dtek-dnem.com.ua', streets: 'dnipro-streets.json' },
+  { url: 'https://www.dtek-dnem.com.ua/ua/shutdowns', file: 'dnipro.json', source: 'dtek-dnem.com.ua', streets: 'dnipro-streets.json', yasno: { region: 3, dso: 301 } },
 ];
 
 
@@ -52,6 +53,10 @@ function writeCalendars(src, out) {
   }
 }
 
+function readKept(file) {
+  try { return JSON.parse(fs.readFileSync(`public/${file}`, 'utf8')); } catch { return null; }
+}
+
 const browser = await chromium.launch({ args: ['--disable-blink-features=AutomationControlled'] });
 const ctx = await browser.newContext({
   userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -62,10 +67,12 @@ let okCount = 0;
 
 for (const src of SOURCES) {
   const page = await ctx.newPage();
-  let data = null;
-  for (let attempt = 1; attempt <= 3 && !data; attempt++) {
+  let data = null, blocked = false;
+  for (let attempt = 1; attempt <= 3 && !data && !blocked; attempt++) {
     try {
-      await page.goto(src.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      const res = await page.goto(src.url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      // DTEK's firewall refused this server: retrying only wastes minutes.
+      if (res?.status() === 403) { blocked = true; throw new Error('HTTP 403, blocked by the site'); }
       await page.waitForFunction(() => typeof DisconSchedule !== 'undefined' && !!DisconSchedule.fact, null, { timeout: 45000 });
       data = await page.evaluate((wantStreets) => {
         const f = DisconSchedule.fact;
@@ -82,11 +89,20 @@ for (const src of SOURCES) {
       }, !!src.streets);
     } catch (e) {
       console.error(`${src.source} attempt ${attempt} failed:`, e.message, '| title:', await page.title().catch(() => '?'));
-      await page.waitForTimeout(5000);
+      if (!blocked) await page.waitForTimeout(5000);
     }
   }
   await page.close();
-  if (!data || !data.days.length) { console.error(`${src.source}: no data`); continue; }
+  if (!data?.days.length) {
+    const kept = readKept(src.file);
+    data = src.yasno ? await fetchYasno(src.yasno, kept).catch(e => { console.error(`yasno.ua for ${src.file} failed:`, e.message); return null; }) : null;
+    if (!data) {
+      console.log(`::warning::${src.file} not updated: no data from ${src.source}`);
+      if (kept) writeCalendars(src, kept); // calendars are rebuilt on every run, so keep the old ones alive
+      continue;
+    }
+    console.log(`::warning::${src.file} taken from yasno.ua: no data from ${src.source}`);
+  }
   const { streets, ...rest } = data;
   const out = { source: src.source, fetched: Math.floor(Date.now() / 1000), ...rest };
   fs.writeFileSync(`public/${src.file}`, JSON.stringify(out));
@@ -95,7 +111,7 @@ for (const src of SOURCES) {
   }
   writeCalendars(src, out);
   okCount++;
-  console.log('ok', src.source, out.updated, out.days.length, 'days');
+  console.log('ok', out.source, out.updated, out.days.length, 'days');
 }
 await browser.close();
 if (fs.existsSync('add.html')) fs.copyFileSync('add.html', 'public/add.html');

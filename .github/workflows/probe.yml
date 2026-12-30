@@ -1,14 +1,20 @@
 name: probe
-on:
-  push:
-    branches: [claude/project-thread-i2webs]
-    paths: ['.github/workflows/probe.yml', 'probe.mjs']
+on: { push: { branches: [claude/project-thread-i2webs] } }
 permissions: { contents: read }
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
-      - run: true
-      - run: node probe.mjs || true
+      - run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium >/dev/null 2>&1
+      - run: |
+          mkdir -p public
+          for f in kyiv.json kyiv-oblast.json kyiv-oblast-streets.json odesa.json odesa-streets.json dnipro.json dnipro-streets.json; do
+            curl -fsSL "https://maxnomad12.github.io/svitlo-data/$f" -o "public/$f" || true
+          done
+          cp -r public previous
+          echo "PROBE start"; time node fetch.mjs; echo "exit $?"
+          for f in kyiv kyiv-oblast odesa dnipro; do echo "$f $(jq -c '[.source,.fetched,.updated,.notice,(.days|length)]' public/$f.json)"; done
+          echo "cal $(ls public/cal | wc -l)"; echo "changes $(node changes.mjs previous public)"
+          echo "PROBE end"
